@@ -459,4 +459,34 @@ class PeerConnection:
         try:
             self._report_close(None)
         finally:
-            await asyncio.shield(self._pc.close())
+            await asyncio.shield(self._close_peer_connection())
+
+    async def _close_peer_connection(self) -> None:
+        sctp = self._pc.sctp
+        if sctp is not None:
+            await sctp.stop()
+            await sctp.transport.stop()
+            await self._drain_udp_writes()
+        await self._pc.close()
+
+    async def _drain_udp_writes(self) -> None:
+        sctp = self._pc.sctp
+        pair = sctp.transport.transport._connection._nominated.get(1)
+        if pair is None:
+            return
+        udp = pair.protocol.transport
+        if udp.get_write_buffer_size() == 0:
+            return
+        protocol = pair.protocol
+        drained: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+
+        def resume_writing() -> None:
+            if not drained.done():
+                drained.set_result(None)
+
+        protocol.resume_writing = resume_writing
+        try:
+            udp.set_write_buffer_limits(high=0, low=0)
+            await drained
+        finally:
+            del protocol.resume_writing

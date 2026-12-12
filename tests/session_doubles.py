@@ -96,6 +96,7 @@ class FakeRTCPeerConnection(RTCPeerConnection):
         self.transport = SimpleNamespace(
             state="connected",
             transport=SimpleNamespace(_connection=SimpleNamespace(_nominated={})),
+            stop=self.stop_sctp,
         )
 
     def createDataChannel(self, label, **options):
@@ -105,7 +106,11 @@ class FakeRTCPeerConnection(RTCPeerConnection):
 
     @property
     def sctp(self):
-        return SimpleNamespace(state="connected", transport=self.transport)
+        return SimpleNamespace(state="connected", transport=self.transport, stop=self.stop_sctp)
+
+    @staticmethod
+    async def stop_sctp():
+        return None
 
     async def createOffer(self):
         if "offer" in self.fail_on:
@@ -185,6 +190,7 @@ class FakePeerConnection(PeerConnection):
             local_candidate=Candidate.from_sdp(local.removeprefix("candidate:")),
             remote_candidate=Candidate.from_sdp(remote.removeprefix("candidate:")),
             state=state,
+            protocol=SimpleNamespace(transport=SimpleNamespace(get_write_buffer_size=lambda: 0)),
         )
         self.rtc.sctp.transport.transport._connection._nominated[1] = pair
 

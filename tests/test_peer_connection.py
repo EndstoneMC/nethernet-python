@@ -501,6 +501,21 @@ async def connect_and_record_close():
     return dialer, listener, closed, closes
 
 
+async def connect_and_record_close_on_listener():
+    closed = asyncio.Event()
+    closes: list[SessionError] = []
+
+    def on_close(error):
+        closes.append(error)
+        closed.set()
+
+    dialer, listener, dialer_open, listener_open, *_ = await connect_pair(
+        listener_callbacks={"on_close": on_close}
+    )
+    await asyncio.wait_for(asyncio.gather(dialer_open.wait(), listener_open.wait()), timeout=20)
+    return dialer, listener, closed, closes
+
+
 async def test_remote_stream_reset_closes_with_no_error():
     dialer, listener, closed, closes = await connect_and_record_close()
     try:
@@ -734,4 +749,25 @@ async def test_listener_with_a_negative_max_message_size_offer_closes_with_inval
         assert closes == [SessionError.INVALID_ARGUMENT]
     finally:
         await dialer.close()
+        await listener.close()
+
+
+async def test_close_with_a_udp_write_pending_still_delivers_the_close_to_the_peer():
+    dialer, listener, closed, closes = await connect_and_record_close_on_listener()
+    sctp = dialer._pc.sctp
+    pair = sctp.transport.transport._connection._nominated[1]
+    stop = sctp.stop
+
+    async def stop_after_a_write():
+        pair.protocol.transport.sendto(b"\x00" * 20, pair.remote_addr)
+        await stop()
+
+    sctp.stop = stop_after_a_write
+    closing = asyncio.ensure_future(dialer.close())
+    try:
+        await asyncio.wait_for(closed.wait(), timeout=5)
+        assert closes == [SessionError.DATA_CHANNEL_CLOSED]
+        await asyncio.wait_for(closing, timeout=5)
+    finally:
+        closing.cancel()
         await listener.close()

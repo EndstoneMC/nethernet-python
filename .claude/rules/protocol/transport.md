@@ -38,5 +38,5 @@ paths:
 - aiortc's `iceConnectionState` has no `connected` or `disconnected`. Its `completed` stands for Connected.
 - aiortc has no relay-only transport policy, so `ConnectionFlags.RELAY_ONLY` only strips candidates other than `typ relay` from the local SDP.
 - aiortc negotiates the DTLS role from the SDP itself.
-- A peer-connection close is `await pc.close()`.
+- The Windows Proactor loop drops a UDP transport's buffered writes on `close()`. A peer-connection close stops SCTP, then DTLS, waits until the nominated pair's UDP transport has no buffered writes, then awaits `pc.close()`.
 - aioice before 0.13 fails the candidate pair on a 401 without integrity. `stun_integrity` patches it there; aioice 0.13 and later ignore it themselves.
